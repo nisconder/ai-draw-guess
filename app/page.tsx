@@ -1,12 +1,13 @@
 'use client'
 
 import { useState, useEffect, useRef, useCallback } from 'react'
-import type { ChangeEvent } from 'react'
+import type { ChangeEvent, ComponentProps } from 'react'
 import type { WordItem, GameState, GameStats, Difficulty, Achievement, RoundResult, ProviderType } from '@/lib/types'
 import { getSessionWords } from '@/lib/words'
 import { saveGameResult, getGameStats, getAchievements, getUnlockedAchievementIds, saveAchievement } from '@/lib/storage'
 import { ALL_ACHIEVEMENTS, checkAchievements, getRank } from '@/lib/achievements'
 import { getDifficultyConfig } from '@/lib/game-difficulty'
+import { calculateAccuracy } from '@/lib/accuracy'
 import ErrorBoundary from '@/components/ErrorBoundary'
 import ScreenOverlay from '@/components/ScreenOverlay'
 import ScreenShake from '@/components/ScreenShake'
@@ -21,6 +22,8 @@ import StartScreen from '@/components/StartScreen'
 import AchievementBanner from '@/components/AchievementBanner'
 import RankBadge from '@/components/RankBadge'
 import HistoryPanel from '@/components/HistoryPanel'
+
+type GameSummary = Omit<ComponentProps<typeof GameOverScreen>, 'rank' | 'onRestart'>
 
 export default function Home() {
   const wordTimeLimit = 60
@@ -62,7 +65,7 @@ export default function Home() {
   const [sessionWords, setSessionWords] = useState<WordItem[]>([])
   const [stats, setStats] = useState<GameStats | null>(null)
   const [achievementsCount, setAchievementsCount] = useState(0)
-  const [newAchievements, setNewAchievements] = useState<Achievement[]>([])
+  const [gameSummary, setGameSummary] = useState<GameSummary | null>(null)
   const [bannerQueue, setBannerQueue] = useState<Achievement[]>([])
   const [bannerVisible, setBannerVisible] = useState(false)
   const [errorToast, setErrorToast] = useState<string | null>(null)
@@ -173,11 +176,16 @@ export default function Home() {
     const hasMoreWords = wordIndexRef.current + 1 < sessionWords.length
     const shouldEndGame = isGameOver || !hasMoreWords
 
-    let unlockedAchs: Achievement[] = []
-
     if (shouldEndGame) {
-      const livesLost = gameState.maxLives - newLives
-      const accuracy = newWordsCompleted > 0 ? (newWordsCompleted - livesLost) / newWordsCompleted : 0
+      const roundsPlayed = wordIndexRef.current + 1
+      const livesLost = roundsPlayed - newWordsCompleted
+      const result = {
+        score: newScore,
+        wordsCompleted: newWordsCompleted,
+        longestStreak: newLongestStreak,
+        livesLost,
+        accuracy: calculateAccuracy(newWordsCompleted, livesLost),
+      }
 
       const statsBefore = getGameStats()
       const cumulative = {
@@ -185,32 +193,20 @@ export default function Home() {
         totalScore: statsBefore.totalScore,
       }
 
-      const unlockedIds = checkAchievements(
-        {
-          wordsCompleted: newWordsCompleted,
-          longestStreak: newLongestStreak,
-          livesLost,
-          accuracy,
-        },
-        cumulative,
-      )
+      const unlockedIds = checkAchievements(result, cumulative)
 
       const alreadyUnlocked = getUnlockedAchievementIds()
       const newIds = unlockedIds.filter(id => !alreadyUnlocked.includes(id))
       newIds.forEach(id => saveAchievement(id))
 
-      unlockedAchs = newIds
+      const unlockedAchs = newIds
         .map(id => ALL_ACHIEVEMENTS.find(a => a.id === id))
         .filter((a): a is Achievement => a !== undefined)
 
       saveGameResult({
         mode: 'survival',
         difficulty: difficultyRef.current,
-        score: newScore,
-        wordsCompleted: newWordsCompleted,
-        livesLost,
-        longestStreak: newLongestStreak,
-        accuracy,
+        ...result,
         achievementsUnlocked: newIds,
       })
 
@@ -220,7 +216,7 @@ export default function Home() {
 
       setStats(getGameStats())
       setAchievementsCount(getAchievements().filter(a => a.unlocked).length)
-      setNewAchievements(unlockedAchs)
+      setGameSummary({ ...result, newAchievements: unlockedAchs })
     }
 
     setGameState(prev => ({
@@ -305,7 +301,7 @@ export default function Home() {
     wordTimeLimitRef.current = config.wordTimeLimit
     setSessionWords(words)
     wordIndexRef.current = 0
-    setNewAchievements([])
+    setGameSummary(null)
     setBannerQueue([])
     setBannerVisible(false)
     setGameState(prev => ({
@@ -365,7 +361,7 @@ export default function Home() {
     })
     setGuessInput('')
     setSessionWords([])
-    setNewAchievements([])
+    setGameSummary(null)
     setBannerQueue([])
     setBannerVisible(false)
   }
@@ -395,10 +391,6 @@ export default function Home() {
     })
   }, [])
 
-  const livesLost = gameState.maxLives - gameState.lives
-  const accuracy = gameState.wordsCompleted > 0
-    ? (gameState.wordsCompleted - livesLost) / gameState.wordsCompleted
-    : 0
   const currentRank = getRank(stats?.totalScore ?? 0)
   const currentBanner = bannerQueue[0] ?? null
 
@@ -491,15 +483,10 @@ export default function Home() {
               </ScreenShake>
             )}
 
-            {gameState.phase === 'game_over' && (
+            {gameState.phase === 'game_over' && gameSummary && (
               <GameOverScreen
-                score={gameState.score}
-                wordsCompleted={gameState.wordsCompleted}
-                longestStreak={gameState.longestStreak}
-                accuracy={accuracy}
-                livesLost={livesLost}
+                {...gameSummary}
                 rank={currentRank}
-                newAchievements={newAchievements}
                 onRestart={resetGame}
               />
             )}

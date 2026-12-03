@@ -1,5 +1,6 @@
 import type { GameHistory, GameStats, AchievementProgress } from './types'
 import { ALL_ACHIEVEMENTS } from './achievements'
+import { calculateAccuracy } from './accuracy'
 
 const HISTORY_KEY = 'survival-rush-history'
 const ACHIEVEMENTS_KEY = 'survival-rush-achievements'
@@ -53,7 +54,11 @@ export function getGameHistory(): GameHistory[] {
   try {
     const parsed: unknown = JSON.parse(raw)
     if (!Array.isArray(parsed)) return []
-    return parsed as GameHistory[]
+    // Older games stored a different ratio. The next save persists the corrected entries.
+    return parsed.map((game: GameHistory) => {
+      if (!Number.isInteger(game?.wordsCompleted) || !Number.isInteger(game.livesLost)) return game
+      return { ...game, accuracy: calculateAccuracy(game.wordsCompleted, game.livesLost) }
+    })
   } catch {
     return []
   }

@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build",
+    "test": "tsc --target ES2020 --module commonjs --skipLibCheck --outDir dist tests/accuracy.test.ts && node --test dist/tests/accuracy.test.js",
     "start": "next start",
     "lint": "next lint"
   },
