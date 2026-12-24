@@ -47,40 +47,35 @@ export function saveGameResult(result: Omit<GameHistory, 'date'>): void {
   safeSetItem(HISTORY_KEY, JSON.stringify(updated))
 }
 
-/** Read full game history; returns [] on missing/corrupt data. */
+// Historical entries may have an outdated accuracy, which is recomputed on read.
+function isStoredGame(game: unknown): game is Omit<GameHistory, 'accuracy'> {
+  if (!game || typeof game !== 'object') return false
+  const row = game as Partial<GameHistory>
+  return row.mode === 'survival' && (row.difficulty === 'easy' || row.difficulty === 'normal' || row.difficulty === 'hard')
+    && typeof row.date === 'string' && Number.isFinite(Date.parse(row.date))
+    && [row.score, row.wordsCompleted, row.livesLost, row.longestStreak]
+      .every(value => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0)
+    && Array.isArray(row.achievementsUnlocked) && row.achievementsUnlocked.every(id => typeof id === 'string')
+}
+
+/** Skip corrupt entries without losing the other games. */
 export function getGameHistory(): GameHistory[] {
   const raw = safeGetItem(HISTORY_KEY)
   if (!raw) return []
   try {
     const parsed: unknown = JSON.parse(raw)
     if (!Array.isArray(parsed)) return []
-    // Older games stored a different ratio. The next save persists the corrected entries.
-    return parsed.map((game: GameHistory) => {
-      if (!Number.isInteger(game?.wordsCompleted) || !Number.isInteger(game.livesLost)) return game
-      return { ...game, accuracy: calculateAccuracy(game.wordsCompleted, game.livesLost) }
-    })
+    return parsed.filter(isStoredGame).map(game => ({
+      ...game,
+      accuracy: calculateAccuracy(game.wordsCompleted, game.livesLost),
+    }))
   } catch {
     return []
   }
 }
 
 /** Aggregate all history entries into summary stats. */
-export function getGameStats(): GameStats {
-  const history = getGameHistory()
-
-  if (history.length === 0) {
-    return {
-      totalGames: 0,
-      totalScore: 0,
-      totalWordsCompleted: 0,
-      totalLivesLost: 0,
-      averageScore: 0,
-      bestScore: 0,
-      bestStreak: 0,
-      totalAchievements: 0,
-    }
-  }
-
+export function getGameStats(history: readonly GameHistory[] = getGameHistory()): GameStats {
   let totalScore = 0
   let totalWordsCompleted = 0
   let totalLivesLost = 0
@@ -102,7 +97,7 @@ export function getGameStats(): GameStats {
     totalScore,
     totalWordsCompleted,
     totalLivesLost,
-    averageScore: totalScore / history.length,
+    averageScore: history.length ? totalScore / history.length : 0,
     bestScore,
     bestStreak,
     totalAchievements,

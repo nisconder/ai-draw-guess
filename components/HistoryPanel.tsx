@@ -24,7 +24,7 @@ function HistoryPanelInner() {
   const [tick, setTick] = useState(0)
 
   const history = getGameHistory()
-  const stats = getGameStats()
+  const stats = getGameStats(history)
   const achievements = getAchievements()
   const rank = getRank(stats.totalScore)
   const rankDisplay = getRankDisplay(rank)
